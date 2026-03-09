@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Critter Quest: Refined Edition</title>
+    <style>
+        body { margin: 0; background: #1a1a1a; display: flex; flex-direction: column; align-items: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: white; overflow: hidden; }
+        canvas { border: 6px solid #333; border-radius: 10px; box-shadow: 0 0 20px rgba(0,0,0,0.5); background: #2d5a27; cursor: crosshair; margin-top: 20px; }
+        #ui-container { width: 600px; margin-top: 15px; background: #2b2b2b; padding: 20px; border-radius: 12px; border: 2px solid #444; text-align: center; }
+        .btn { background: #4a90e2; border: none; color: white; padding: 10px 25px; font-size: 16px; border-radius: 5px; cursor: pointer; margin: 5px; transition: 0.2s; }
+        .btn:hover { background: #357abd; transform: scale(1.05); }
+        .btn:disabled { background: #555; cursor: not-allowed; }
+        #status-text { font-size: 18px; margin-bottom: 15px; height: 24px; color: #ecf0f1; }
+        .health-bar-bg { width: 100px; height: 10px; background: #c0392b; border-radius: 5px; display: inline-block; }
+        .health-bar-fill { height: 100%; background: #2ecc71; border-radius: 5px; transition: width 0.3s; }
+    </style>
+</head>
+<body>
+
+    <h1>CRITTER QUEST</h1>
+    <canvas id="gameCanvas" width="600" height="400"></canvas>
+    
+    <div id="ui-container">
+        <div id="status-text">Welcome! Use WASD to explore the tall grass.</div>
+        <div id="controls">
+            <button id="atkBtn" class="btn" onclick="handleAction('attack')" style="display:none;">Strike!</button>
+            <button id="runBtn" class="btn" onclick="handleAction('run')" style="display:none;">Escape</button>
+        </div>
+    </div>
+
+<script>
+/** * GAME ENGINE OBJECTS
+ */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const statusText = document.getElementById('status-text');
+const atkBtn = document.getElementById('atkBtn');
+const runBtn = document.getElementById('runBtn');
+
+let state = 'EXPLORE'; 
+const TILE = 40;
+let isProcessing = false; // Prevents double-inputs during animations
+
+// Player Data
+const player = {
+    x: 7, y: 5,
+    party: [{ name: 'Bolt Cat', type: 'Electric', hp: 60, maxHp: 60, atk: 15, color: '#f1c40f' }]
+};
+
+// Monster Manifest
+const monsters = [
+    { name: 'Groot', type: 'Grass', hp: 40, maxHp: 40, atk: 8, color: '#27ae60' },
+    { name: 'Ember', type: 'Fire', hp: 45, maxHp: 45, atk: 12, color: '#e67e22' },
+    { name: 'Tide', type: 'Water', hp: 55, maxHp: 55, atk: 10, color: '#2980b9' }
+];
+
+let enemy = null;
+
+/**
+ * RENDERING ENGINE
+ */
+function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (state === 'EXPLORE') {
+        drawMap();
+        drawPlayer();
+    } else if (state === 'BATTLE') {
+        drawBattle();
+    }
+    requestAnimationFrame(render);
+}
+
+function drawMap() {
+    // Ground
+    ctx.fillStyle = "#3e6b38";
+    ctx.fillRect(0,0,600,400);
+    // Grass Patches (Encounters)
+    ctx.fillStyle = "#2d5228";
+    for(let i=0; i<15; i++) {
+        for(let j=0; j<10; j++) {
+            if((i*j) % 4 === 0) ctx.fillRect(i*TILE, j*TILE, TILE, TILE);
+        }
+    }
+}
+
+function drawPlayer() {
+    ctx.fillStyle = "white";
+    ctx.shadowBlur = 10; ctx.shadowColor = "black";
+    ctx.fillRect(player.x * TILE + 8, player.y * TILE + 8, 24, 24);
+    ctx.shadowBlur = 0;
+}
+
+function drawBattle() {
+    // Battle Background
+    const grad = ctx.createLinearGradient(0,0,0,400);
+    grad.addColorStop(0, '#1a2a6c'); grad.addColorStop(1, '#b21f1f');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0,0,600,400);
+
+    // Draw Enemy
+    if(enemy) {
+        ctx.fillStyle = enemy.color;
+        ctx.fillRect(400, 80, 100, 100);
+        drawHealthBar(enemy, 400, 200);
+        ctx.fillStyle = "white";
+        ctx.fillText(enemy.name, 400, 70);
+    }
+
+    // Draw Player Critter
+    const p = player.party[0];
+    ctx.fillStyle = p.color;
+    ctx.fillRect(100, 200, 100, 100);
+    drawHealthBar(p, 100, 320);
+    ctx.fillStyle = "white";
+    ctx.fillText(p.name, 100, 190);
+}
+
+function drawHealthBar(char, x, y) {
+    const width = 100;
+    const hpPercent = Math.max(0, (char.hp / char.maxHp) * width);
+    ctx.fillStyle = "#444";
+    ctx.fillRect(x, y, width, 10);
+    ctx.fillStyle = hpPercent > 30 ? "#2ecc71" : "#e74c3c";
+    ctx.fillRect(x, y, hpPercent, 10);
+}
+
+/**
+ * GAME LOGIC
+ */
+window.addEventListener('keydown', (e) => {
+    if (state !== 'EXPLORE' || isProcessing) return;
+
+    let moved = false;
+    if (e.key.toLowerCase() === 'w' && player.y > 0) { player.y--; moved = true; }
+    if (e.key.toLowerCase() === 's' && player.y < 9) { player.y++; moved = true; }
+    if (e.key.toLowerCase() === 'a' && player.x > 0) { player.x--; moved = true; }
+    if (e.key.toLowerCase() === 'd' && player.x < 14) { player.x++; moved = true; }
+
+    if (moved && Math.random() < 0.15) {
+        initBattle();
+    }
+});
+
+function initBattle() {
+    state = 'BATTLE';
+    enemy = { ...monsters[Math.floor(Math.random() * monsters.length)] };
+    statusText.innerText = `Wild ${enemy.name} appeared!`;
+    atkBtn.style.display = 'inline-block';
+    runBtn.style.display = 'inline-block';
+}
+
+function handleAction(type) {
+    if (isProcessing) return;
+    isProcessing = true;
+
+    if (type === 'run') {
+        statusText.innerText = "Got away safely!";
+        setTimeout(endBattle, 1000);
+        return;
+    }
+
+    // Player Attack
+    const p = player.party[0];
+    enemy.hp -= p.atk;
+    statusText.innerText = `${p.name} used Strike!`;
+
+    if (enemy.hp <= 0) {
+        statusText.innerText = `${enemy.name} fainted! You win!`;
+        setTimeout(endBattle, 1500);
+    } else {
+        // Enemy Counter-Attack
+        setTimeout(() => {
+            p.hp -= enemy.atk;
+            statusText.innerText = `${enemy.name} hits back!`;
+            if (p.hp <= 0) {
+                statusText.innerText = "Your critter fainted! Retreating...";
+                p.hp = p.maxHp; // Reset for demo
+                setTimeout(endBattle, 1500);
+            } else {
+                isProcessing = false;
+            }
+        }, 1000);
+    }
+}
+
+function endBattle() {
+    state = 'EXPLORE';
+    atkBtn.style.display = 'none';
+    runBtn.style.display = 'none';
+    statusText.innerText = "Use WASD to explore.";
+    isProcessing = false;
+}
+
+ctx.font = "16px Arial";
+render();
+</script>
+</body>
+</html>
